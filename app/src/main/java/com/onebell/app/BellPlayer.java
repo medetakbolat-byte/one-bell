@@ -8,10 +8,14 @@ import android.os.*;
 import java.util.HashSet;
 public final class BellPlayer extends Service {
  private static final String CHANNEL="one_bell_playback";
+ private static volatile boolean active=false;
+ public static boolean isActive(){return active;}
+ public static void stop(Context c){active=false;c.stopService(new Intent(c,BellPlayer.class));}
  private final HashSet<MediaPlayer> players=new HashSet<>();
  public static void play(Context c,String uri,String name){
    Intent i=new Intent(c,BellPlayer.class).putExtra("uri",uri).putExtra("name",name);
-   if(Build.VERSION.SDK_INT>=26)c.startForegroundService(i);else c.startService(i);
+   active=true;
+   try{if(Build.VERSION.SDK_INT>=26)c.startForegroundService(i);else c.startService(i);}catch(RuntimeException e){active=false;throw e;}
  }
  public static void playOnce(Context c,Runnable done){play(c,"","One Bell");}
  @Override public IBinder onBind(Intent i){return null;}
@@ -24,6 +28,7 @@ public final class BellPlayer extends Service {
    Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);
    startForeground(44,b.setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle("One Bell").setContentText(i==null?"Playing":i.getStringExtra("name")).setOngoing(true).addAction(android.R.drawable.ic_media_pause,"Stop",pi).build());
    if(i==null){if(players.isEmpty())stopSelf();return START_NOT_STICKY;}
+   active=true;
    String uri=i.getStringExtra("uri");
    MediaPlayer p=new MediaPlayer();players.add(p);
    try{
@@ -39,6 +44,6 @@ public final class BellPlayer extends Service {
    }catch(Exception e){finish(p);}
    return START_NOT_STICKY;
  }
- private void finish(MediaPlayer p){if(players.remove(p)){try{p.release();}catch(Exception ignored){}}if(players.isEmpty())stopSelf();}
- @Override public void onDestroy(){for(MediaPlayer p:players){try{p.release();}catch(Exception ignored){}}players.clear();stopForeground(true);super.onDestroy();}
+ private void finish(MediaPlayer p){if(players.remove(p)){try{p.release();}catch(Exception ignored){}}if(players.isEmpty()){active=false;stopSelf();}}
+ @Override public void onDestroy(){for(MediaPlayer p:players){try{p.release();}catch(Exception ignored){}}players.clear();active=false;stopForeground(true);super.onDestroy();}
 }
