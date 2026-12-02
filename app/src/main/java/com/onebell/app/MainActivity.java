@@ -51,6 +51,7 @@ public final class MainActivity extends Activity {
     private LinearLayout list;
     private TextView clock,date;
     private TextView soundNameView;
+    private String editorUri="", editorSound="One Bell";
 
     private final Handler handler=new Handler(Looper.getMainLooper());
     private boolean editorOpen=false;
@@ -108,7 +109,7 @@ public final class MainActivity extends Activity {
         }catch(Exception ignored){}
 
         String name=fileName(uri);
-        BellSettings.setSound(this,uri.toString(),name);
+        editorUri=uri.toString(); editorSound=name;
         if(soundNameView!=null) soundNameView.setText(name);
         Toast.makeText(this,"Sound selected",Toast.LENGTH_SHORT).show();
     }
@@ -287,6 +288,7 @@ public final class MainActivity extends Activity {
 
         TextView subView=t(sub,13,a.enabled?MUTED:OFF);
         texts.addView(subView);
+        TextView audio=t(AlarmAudio.name(this,a.id),11,MUTED); audio.setSingleLine(true); texts.addView(audio);
 
         row.addView(texts,new LinearLayout.LayoutParams(0,-2,1));
         row.setOnClickListener(v->showEditor(a));
@@ -308,11 +310,12 @@ public final class MainActivity extends Activity {
         del.setOnClickListener(v->{
             AlarmScheduler.cancel(this,a.id);
             AlarmStore.remove(this,a.id);
+            AlarmAudio.clear(this,a.id);
             refresh();
         });
         row.addView(del,new LinearLayout.LayoutParams(dp(42),dp(54)));
 
-        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(98));
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(110));
         p.setMargins(0,0,0,dp(13));
         row.setLayoutParams(p);
 
@@ -351,6 +354,8 @@ public final class MainActivity extends Activity {
     private void showEditor(AlarmItem edit){
         editorOpen=true;
         editingAlarm=edit;
+        editorUri=edit==null?"":AlarmAudio.uri(this,edit.id);
+        editorSound=edit==null?"One Bell":AlarmAudio.name(this,edit.id);
         editorAlways=edit!=null && edit.isAlways();
 
         editorDate=Calendar.getInstance();
@@ -462,7 +467,7 @@ public final class MainActivity extends Activity {
         soundRow.setGravity(Gravity.CENTER_VERTICAL);
         soundRow.addView(t("♪   Sound",15,TEXT),new LinearLayout.LayoutParams(0,dp(36),1));
 
-        soundNameView=t(BellSettings.soundName(this),14,Color.rgb(174,166,207));
+        soundNameView=t(editorSound,14,Color.rgb(174,166,207));
         soundNameView.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
         soundNameView.setOnClickListener(v->chooseAudio());
         soundRow.addView(soundNameView,new LinearLayout.LayoutParams(dp(160),dp(36)));
@@ -479,7 +484,7 @@ public final class MainActivity extends Activity {
         TextView reset=t("Use One Bell",13,MUTED);
         reset.setGravity(Gravity.CENTER);
         reset.setOnClickListener(v->{
-            BellSettings.clearSound(this);
+            editorUri=""; editorSound="One Bell";
             if(soundNameView!=null) soundNameView.setText("One Bell");
         });
         chooseRow.addView(reset,new LinearLayout.LayoutParams(0,dp(30),1));
@@ -526,7 +531,7 @@ public final class MainActivity extends Activity {
         test.setGravity(Gravity.CENTER);
         test.setOnClickListener(v->{
             BellSettings.setVolume(this,Math.max(5,seek.getProgress())/100f);
-            BellPlayer.playOnce(this,null);
+            BellPlayer.play(this,editorUri,editorSound);
         });
         soundCard.addView(test,new LinearLayout.LayoutParams(-1,dp(26)));
 
@@ -588,6 +593,7 @@ public final class MainActivity extends Activity {
 
         int mode=editorAlways?AlarmItem.MODE_ALWAYS:AlarmItem.MODE_DATE;
         AlarmItem item=new AlarmItem(id,when,mode,true);
+        AlarmAudio.set(this,id,editorUri,editorSound);
         AlarmStore.upsert(this,item);
 
         if(!AlarmScheduler.schedule(this,item)){
@@ -702,7 +708,7 @@ public final class MainActivity extends Activity {
         String status=
             "Device alarm volume   "+vol+"%\n"+
             "One Bell volume   "+Math.round(BellSettings.volume(this)*100)+"%\n"+
-            "Sound   "+BellSettings.soundName(this)+"\n\n"+
+            "Sound is selected per alarm.\n\n"+
             "Alarms stay in the list until you delete them.";
 
         new AlertDialog.Builder(this,AlertDialog.THEME_DEVICE_DEFAULT_DARK)
