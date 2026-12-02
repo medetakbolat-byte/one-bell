@@ -12,6 +12,7 @@ public final class AlarmReceiver extends BroadcastReceiver {
 
         if(id>=0){
             AlarmItem item=AlarmStore.get(c,id);
+            if(item==null || !item.enabled) return;
             if(item!=null){
                 if(item.isAlways() && item.enabled){
                     long next=AlarmScheduler.nextDaily(item.time,System.currentTimeMillis()+1000L);
@@ -24,16 +25,7 @@ public final class AlarmReceiver extends BroadcastReceiver {
             }
         }
 
-        PendingResult pending=goAsync();
-        PowerManager pm=(PowerManager)c.getSystemService(Context.POWER_SERVICE);
-        PowerManager.WakeLock wl=pm==null?null:
-            pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"OneBell:Ring");
-        if(wl!=null) wl.acquire(20000L);
-
-        BellPlayer.playOnce(c,()->{
-            if(wl!=null && wl.isHeld()) wl.release();
-            pending.finish();
-        });
+        if(id>=0) BellPlayer.play(c,AlarmAudio.uri(c,id),AlarmAudio.name(c,id));
     }
 
     public static int volume(Context c){
