@@ -1,76 +1,44 @@
 package com.onebell.app;
-
-import android.content.Context;
+import android.app.*;
+import android.content.*;
 import android.content.res.AssetFileDescriptor;
-import android.media.AudioAttributes;
-import android.media.AudioManager;
-import android.media.MediaPlayer;
+import android.media.*;
 import android.net.Uri;
-import android.os.Handler;
-import android.os.Looper;
-import android.media.ToneGenerator;
-
-import java.util.concurrent.atomic.AtomicBoolean;
-
-public final class BellPlayer {
-    private BellPlayer(){}
-
-    public static void playOnce(Context c,Runnable done){
-        AtomicBoolean finished=new AtomicBoolean(false);
-        try{
-            MediaPlayer player=new MediaPlayer();
-            AudioAttributes attrs=new AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ALARM)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build();
-            player.setAudioAttributes(attrs);
-
-            String custom=BellSettings.soundUri(c);
-            if(custom!=null && !custom.isEmpty()){
-                player.setDataSource(c,Uri.parse(custom));
-            }else{
-                AssetFileDescriptor afd=c.getResources().openRawResourceFd(R.raw.one_bell);
-                player.setDataSource(afd.getFileDescriptor(),afd.getStartOffset(),afd.getLength());
-                afd.close();
-            }
-
-            float v=BellSettings.volume(c);
-            player.setVolume(v,v);
-            player.setLooping(false);
-            player.setOnCompletionListener(mp->{
-                try{mp.release();}catch(Exception ignored){}
-                finishOnce(finished,done);
-            });
-            player.setOnErrorListener((mp,what,extra)->{
-                try{mp.release();}catch(Exception ignored){}
-                finishOnce(finished,done);
-                return true;
-            });
-            player.prepare();
-            player.start();
-
-            new Handler(Looper.getMainLooper()).postDelayed(()->{
-                if(finished.compareAndSet(false,true)){
-                    try{if(player.isPlaying())player.stop();}catch(Exception ignored){}
-                    try{player.release();}catch(Exception ignored){}
-                    if(done!=null)done.run();
-                }
-            },15000L);
-        }catch(Exception e){
-            fallback(done);
-        }
-    }
-
-    private static void finishOnce(AtomicBoolean flag,Runnable done){
-        if(flag.compareAndSet(false,true) && done!=null)done.run();
-    }
-
-    private static void fallback(Runnable done){
-        ToneGenerator tone=new ToneGenerator(AudioManager.STREAM_ALARM,100);
-        tone.startTone(ToneGenerator.TONE_PROP_BEEP2,900);
-        new Handler(Looper.getMainLooper()).postDelayed(()->{
-            try{tone.stopTone();tone.release();}catch(Exception ignored){}
-            if(done!=null)done.run();
-        },1050L);
-    }
+import android.os.*;
+import java.util.HashSet;
+public final class BellPlayer extends Service {
+ private static final String CHANNEL="one_bell_playback";
+ private final HashSet<MediaPlayer> players=new HashSet<>();
+ public static void play(Context c,String uri,String name){
+   Intent i=new Intent(c,BellPlayer.class).putExtra("uri",uri).putExtra("name",name);
+   if(Build.VERSION.SDK_INT>=26)c.startForegroundService(i);else c.startService(i);
+ }
+ public static void playOnce(Context c,Runnable done){play(c,"","One Bell");}
+ @Override public IBinder onBind(Intent i){return null;}
+ @Override public int onStartCommand(Intent i,int flags,int startId){
+   if(i!=null && "STOP".equals(i.getAction())){stopSelf();return START_NOT_STICKY;}
+   NotificationManager nm=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);
+   if(Build.VERSION.SDK_INT>=26){NotificationChannel ch=new NotificationChannel(CHANNEL,"Bell playback",NotificationManager.IMPORTANCE_LOW);ch.setSound(null,null);nm.createNotificationChannel(ch);}
+   Intent stop=new Intent(this,BellPlayer.class).setAction("STOP");
+   PendingIntent pi=PendingIntent.getService(this,44,stop,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+   Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);
+   startForeground(44,b.setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle("One Bell").setContentText(i==null?"Playing":i.getStringExtra("name")).setOngoing(true).addAction(android.R.drawable.ic_media_pause,"Stop",pi).build());
+   if(i==null){if(players.isEmpty())stopSelf();return START_NOT_STICKY;}
+   String uri=i.getStringExtra("uri");
+   MediaPlayer p=new MediaPlayer();players.add(p);
+   try{
+    p.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
+    p.setWakeMode(this,PowerManager.PARTIAL_WAKE_LOCK);
+    if(uri!=null&&!uri.isEmpty())p.setDataSource(this,Uri.parse(uri));
+    else try(AssetFileDescriptor fd=getResources().openRawResourceFd(R.raw.one_bell)){p.setDataSource(fd.getFileDescriptor(),fd.getStartOffset(),fd.getLength());}
+    float v=BellSettings.volume(this);p.setVolume(v,v);p.setLooping(false);
+    p.setOnCompletionListener(this::finish);
+    p.setOnErrorListener((mp,w,e)->{finish(mp);return true;});
+    p.setOnPreparedListener(mp->{if(players.contains(mp))mp.start();});
+    p.prepareAsync();
+   }catch(Exception e){finish(p);}
+   return START_NOT_STICKY;
+ }
+ private void finish(MediaPlayer p){if(players.remove(p)){try{p.release();}catch(Exception ignored){}}if(players.isEmpty())stopSelf();}
+ @Override public void onDestroy(){for(MediaPlayer p:players){try{p.release();}catch(Exception ignored){}}players.clear();stopForeground(true);super.onDestroy();}
 }
