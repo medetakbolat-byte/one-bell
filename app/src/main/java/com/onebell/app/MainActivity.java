@@ -51,6 +51,12 @@ public final class MainActivity extends Activity {
     private LinearLayout list;
     private TextView clock,date;
     private TextView soundNameView;
+    private Button stopAudioButton;
+    private TextView testAudioButton;
+    private void updatePlaybackUi(){
+        if(stopAudioButton!=null) stopAudioButton.setVisibility(BellPlayer.isActive()?View.VISIBLE:View.GONE);
+        if(testAudioButton!=null) testAudioButton.setText(BellPlayer.isActive()?"■ Stop audio":"Test bell");
+    }
     private String editorUri="", editorSound="One Bell";
 
     private final Handler handler=new Handler(Looper.getMainLooper());
@@ -64,7 +70,8 @@ public final class MainActivity extends Activity {
     private final Runnable ticker=new Runnable(){
         @Override public void run(){
             updateClock();
-            handler.postDelayed(this,1000L);
+            updatePlaybackUi();
+            handler.postDelayed(this,300L);
         }
     };
 
@@ -143,6 +150,7 @@ public final class MainActivity extends Activity {
 
     private void showHome(){
         editorOpen=false;
+        testAudioButton=null;
         editingAlarm=null;
         soundNameView=null;
         editorDateButton=null;
@@ -205,6 +213,12 @@ public final class MainActivity extends Activity {
 
         LinearLayout.LayoutParams alp=new LinearLayout.LayoutParams(-1,dp(60));
         alp.setMargins(dp(28),dp(12),dp(28),0);
+        stopAudioButton=button("■   Stop audio",true);
+        stopAudioButton.setOnClickListener(v->{BellPlayer.stop(this); updatePlaybackUi();});
+        LinearLayout.LayoutParams stopLp=new LinearLayout.LayoutParams(-1,dp(56));
+        stopLp.setMargins(dp(28),dp(8),dp(28),0);
+        col.addView(stopAudioButton,stopLp);
+        updatePlaybackUi();
         col.addView(add,alp);
 
         return root;
@@ -353,6 +367,7 @@ public final class MainActivity extends Activity {
 
     private void showEditor(AlarmItem edit){
         editorOpen=true;
+        stopAudioButton=null;
         editingAlarm=edit;
         editorUri=edit==null?"":AlarmAudio.uri(this,edit.id);
         editorSound=edit==null?"One Bell":AlarmAudio.name(this,edit.id);
@@ -528,10 +543,14 @@ public final class MainActivity extends Activity {
         soundCard.addView(vr);
 
         TextView test=t("Test bell",13,Color.rgb(171,158,255));
+        testAudioButton=test;
+        updatePlaybackUi();
         test.setGravity(Gravity.CENTER);
         test.setOnClickListener(v->{
+            if(BellPlayer.isActive()){BellPlayer.stop(this); updatePlaybackUi(); return;}
             BellSettings.setVolume(this,Math.max(5,seek.getProgress())/100f);
             BellPlayer.play(this,editorUri,editorSound);
+            updatePlaybackUi();
         });
         soundCard.addView(test,new LinearLayout.LayoutParams(-1,dp(26)));
 
@@ -716,7 +735,7 @@ public final class MainActivity extends Activity {
             .setMessage(status)
             .setNegativeButton("Close",null)
             .setNeutralButton("Sound settings",(x,w)->startActivity(new Intent(Settings.ACTION_SOUND_SETTINGS)))
-            .setPositiveButton("Test Bell",(x,w)->BellPlayer.playOnce(this,null))
+            .setPositiveButton(BellPlayer.isActive()?"Stop audio":"Test Bell",(x,w)->{if(BellPlayer.isActive()) BellPlayer.stop(this);else BellPlayer.playOnce(this,null); updatePlaybackUi();})
             .show();
     }
 
