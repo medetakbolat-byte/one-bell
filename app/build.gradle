@@ -8,8 +8,8 @@ android {
         applicationId 'kz.medetakbolat.onebell'
         minSdk 21
         targetSdk 30
-        versionCode 8
-        versionName '1.3.0'
+        versionCode 9
+        versionName '2.0.0'
     }
 
     signingConfigs {
